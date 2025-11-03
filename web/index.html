@@ -1,0 +1,97 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>DW Agent MVP</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 24px; max-width: 1000px; }
+    h1 { margin: 0 0 16px; font-size: 20px; }
+    textarea, input, button { font: inherit; }
+    textarea { width: 100%; min-height: 80px; padding: 8px; }
+    .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+    .card { border: 1px solid #ddd; border-radius: 6px; padding: 12px; margin: 12px 0; }
+    pre { white-space: pre-wrap; word-wrap: break-word; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #eee; padding: 6px 8px; text-align: left; }
+    th { background: #fafafa; }
+    .muted { color: #666; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>DW Agent MVP</h1>
+
+  <div class="card">
+    <label>Natural language question</label>
+    <div class="row">
+      <textarea id="question" placeholder="e.g. which product_id has the highest total qty?"></textarea>
+      <button id="ask">Ask</button>
+    </div>
+    <div class="muted">Uses /propose_sql → validates → you can edit and run via /sql</div>
+  </div>
+
+  <div class="card">
+    <label>Proposed SQL</label>
+    <textarea id="sql" placeholder="Proposed SQL will appear here"></textarea>
+    <div class="row">
+      <input id="limit" type="number" value="200" min="1" max="1000" style="width:110px;">
+      <button id="run">Run SQL</button>
+    </div>
+    <div id="proposeInfo" class="muted"></div>
+  </div>
+
+  <div class="card">
+    <label>Result</label>
+    <div id="result"></div>
+    <div id="timing" class="muted"></div>
+  </div>
+
+<script>
+async function postJSON(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(()=>({detail: res.statusText}));
+    throw new Error(err.detail || res.statusText);
+  }
+  return res.json();
+}
+
+function renderTable(columns, rows) {
+  if (!columns || !rows) return '<div class="muted">No data</div>';
+  let thead = '<tr>' + columns.map(c=>`<th>${c}</th>`).join('') + '</tr>';
+  let tbody = rows.map(r=>'<tr>'+r.map(v=>`<td>${v===null?'':v}</td>`).join('')+'</tr>').join('');
+  return `<table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;
+}
+
+document.getElementById('ask').onclick = async () => {
+  const q = document.getElementById('question').value.trim();
+  if (!q) { alert('Enter a question'); return; }
+  try {
+    const resp = await postJSON('/propose_sql', { question: q, k: 4, max_rows: 200 });
+    document.getElementById('sql').value = resp.proposed_sql || '';
+    document.getElementById('proposeInfo').textContent = 'Shortlist: ' + (resp.shortlist || []).join(', ') + ' | Limit: ' + resp.limit;
+  } catch (e) {
+    document.getElementById('proposeInfo').textContent = 'Error: ' + e.message;
+  }
+};
+
+document.getElementById('run').onclick = async () => {
+  const sql = document.getElementById('sql').value.trim();
+  const limit = parseInt(document.getElementById('limit').value || '200', 10);
+  if (!sql) { alert('No SQL to run'); return; }
+  try {
+    const resp = await postJSON('/sql', { q: sql, limit });
+    document.getElementById('result').innerHTML = renderTable(resp.columns, resp.rows);
+    document.getElementById('timing').textContent = `Rows: ${resp.rows.length} | Limit: ${resp.limit} | ${resp.ms} ms`;
+  } catch (e) {
+    document.getElementById('result').innerHTML = `<div style="color:#b00;">${e.message}</div>`;
+    document.getElementById('timing').textContent = '';
+  }
+};
+</script>
+</body>
+</html>
